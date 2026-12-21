@@ -38,7 +38,24 @@ jobs:
           fi
           echo "PROJECT_DIR=$PROJECT_DIR" >> $GITHUB_ENV
           cd "$PROJECT_DIR"
-          gradle assembleDebug --no-daemon
+          gradle testDebugUnitTest assembleDebug --no-daemon
+
+      # Lint belum pernah dijalankan di proyek ini, jadi sementara tidak menggagalkan
+      # build. Lihat hasilnya di artifact "chess-overlay-lint", perbaiki, lalu hapus
+      # continue-on-error agar lint menjadi pemeriksaan wajib.
+      - name: Lint
+        continue-on-error: true
+        run: |
+          cd "$PROJECT_DIR"
+          gradle lintDebug --no-daemon
+
+      - name: Upload lint report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: chess-overlay-lint
+          path: ${{ env.PROJECT_DIR }}/app/build/reports/lint-results-debug.html
+          if-no-files-found: ignore
 
       - name: Upload Debug APK
         uses: actions/upload-artifact@v4
