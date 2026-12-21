@@ -35,8 +35,9 @@ class MoveSynchronizer {
 
     /**
      * @param allowMirror true hanya untuk langkah pertama setelah pelacakan dimulai dari
-     * posisi awal. Di situ langkah pasti dari bidak sisi sendiri, jadi kalau pasangan petak
-     * tidak legal tapi versi cerminnya legal, orientasi papan pasti terbalik.
+     * posisi awal. Di posisi awal putih selalu jalan duluan, jadi kalau pembacaan biasa
+     * ilegal tapi versi cerminnya legal, papan game kemungkinan ditampilkan terbalik.
+     * Hanya orientasi pembacaan yang berubah, bukan warna bidak pengguna.
      */
     fun observe(
         fen: String,

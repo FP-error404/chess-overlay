@@ -283,10 +283,9 @@ class OverlayService : Service() {
 
         if (syncResult != null) {
             if (syncResult.mirrored) {
-                // Papan game diputar (pemain di bawah = hitam): ikuti orientasinya dan
-                // anggap bidak "saya" adalah sisi yang ada di bawah layar.
+                // Papan game ditampilkan terbalik: cukup ubah cara membaca nama petak.
+                // Warna bidak saya TIDAK diubah, karena itu pilihan pengguna di app.
                 GameState.flipped = !GameState.flipped
-                GameState.myIsWhite = !GameState.flipped
                 sync()
             }
             GameState.lastDetectedMove = syncResult.detectedMove
