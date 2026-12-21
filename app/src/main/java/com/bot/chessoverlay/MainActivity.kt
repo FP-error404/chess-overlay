@@ -1,8 +1,11 @@
 package com.bot.chessoverlay
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.media.projection.MediaProjectionManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.widget.Button
@@ -40,6 +43,17 @@ class MainActivity : AppCompatActivity() {
             toast("Izin rekam layar ditolak")
         }
     }
+
+    // Izin notifikasi (Android 13+) hanya memengaruhi tampilan notifikasi foreground
+    // service, bukan syarat izin rekam layar. Apa pun hasilnya, alur capture dilanjutkan.
+    private val notificationLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { _ ->
+        launchScreenCapture()
+    }
+
+    private var notificationAsked = false
+    private var awaitingOverlayPermission = false
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
@@ -121,6 +135,12 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         GameState.onChange = { refreshUi() }
         refreshUi()
+
+        // Pengguna baru kembali dari layar izin overlay: lanjutkan otomatis.
+        if (awaitingOverlayPermission) {
+            awaitingOverlayPermission = false
+            if (Settings.canDrawOverlays(this)) startCaptureFlow()
+        }
     }
 
     override fun onPause() {
@@ -171,10 +191,27 @@ class MainActivity : AppCompatActivity() {
                 Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
                 Uri.parse("package:$packageName")
             )
+            awaitingOverlayPermission = true
             startActivity(intent)
             toast("Izinkan aplikasi tampil di atas aplikasi lain, lalu kembali")
             return
         }
+        startCaptureFlow()
+    }
+
+    private fun startCaptureFlow() {
+        if (Build.VERSION.SDK_INT >= 33 && !notificationAsked &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
+            != PackageManager.PERMISSION_GRANTED
+        ) {
+            notificationAsked = true
+            notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            launchScreenCapture()
+        }
+    }
+
+    private fun launchScreenCapture() {
         val mpm = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
         captureLauncher.launch(mpm.createScreenCaptureIntent())
     }

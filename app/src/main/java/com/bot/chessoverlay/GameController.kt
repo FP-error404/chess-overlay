@@ -150,7 +150,7 @@ object GameController {
         activeTask = engineExecutor.submit {
             if (cancelledFlag.get() || Thread.currentThread().isInterrupted) return@submit
             val move = try {
-                ChessEngine.bestMoveRaw(fenNow, depth = 3)
+                ChessEngine.bestMoveRaw(fenNow, depth = 3) { cancelledFlag.get() }
             } catch (e: Exception) {
                 ""
             }

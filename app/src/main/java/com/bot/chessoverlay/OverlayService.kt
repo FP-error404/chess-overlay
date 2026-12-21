@@ -17,6 +17,7 @@ import android.os.HandlerThread
 import android.os.IBinder
 import android.os.Looper
 import android.util.DisplayMetrics
+import android.util.Log
 import android.view.Gravity
 import android.view.WindowManager
 import androidx.core.app.NotificationCompat
@@ -24,9 +25,18 @@ import androidx.core.app.NotificationCompat
 class OverlayService : Service() {
 
     companion object {
+        private const val TAG = "ChessOverlay"
+        private const val CAPTURE_INTERVAL_MS = 200L
+        private const val WAITING_MSG = "Menunggu langkah..."
+
         @Volatile
         var instance: OverlayService? = null
     }
+
+    // Diset true di awal onDestroy agar loop capture tidak menjadwalkan ulang
+    // dan hasil capture yang masih berjalan tidak dikirim ke main thread.
+    @Volatile
+    private var stopping = false
 
     private lateinit var windowManager: WindowManager
     private var arrow: ArrowView? = null
@@ -46,6 +56,7 @@ class OverlayService : Service() {
     @Suppress("DEPRECATION")
     override fun onCreate() {
         super.onCreate()
+        stopping = false
         instance = this
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
 
@@ -55,10 +66,17 @@ class OverlayService : Service() {
         val view = ArrowView(this)
         arrow = view
 
+        // TYPE_APPLICATION_OVERLAY baru ada di API 26; minSdk 24 butuh TYPE_PHONE.
+        val overlayType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+        } else {
+            WindowManager.LayoutParams.TYPE_PHONE
+        }
+
         val params = WindowManager.LayoutParams(
             dm.widthPixels,
             dm.heightPixels,
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            overlayType,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                     WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
                     WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
@@ -68,11 +86,16 @@ class OverlayService : Service() {
             gravity = Gravity.TOP or Gravity.START
             x = 0
             y = 0
+            // Android 12+ memblokir sentuhan yang menembus overlay tidak tepercaya
+            // dengan opacity > 0,8. Di Android 10/11 alpha penuh tetap dipakai.
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                alpha = 0.79f
+            }
         }
         try {
             windowManager.addView(view, params)
         } catch (e: Exception) {
-            e.printStackTrace()
+            Log.e(TAG, "Gagal memasang overlay", e)
         }
         sync()
     }
@@ -126,7 +149,7 @@ class OverlayService : Service() {
             projection = proj
             setupCapture(proj)
         } catch (e: Exception) {
-            e.printStackTrace()
+            Log.e(TAG, "Gagal memulai capture", e)
             stopSelf()
             return START_NOT_STICKY
         }
@@ -173,16 +196,20 @@ class OverlayService : Service() {
 
     private val loop = object : Runnable {
         override fun run() {
+            if (stopping) return
             try {
                 grab()
             } catch (e: Exception) {
-                e.printStackTrace()
+                if (!stopping) Log.e(TAG, "Capture loop error", e)
             }
-            bg?.postDelayed(this, 200)
+            if (!stopping) {
+                bg?.postDelayed(this, CAPTURE_INTERVAL_MS)
+            }
         }
     }
 
     private fun grab() {
+        if (stopping) return
         val rd = reader ?: return
         val img = rd.acquireLatestImage() ?: return
         try {
@@ -192,14 +219,26 @@ class OverlayService : Service() {
             val pixStride = plane.pixelStride
             val w = img.width
             val h = img.height
-            val res = BoardReader.analyze(w, h, GameState.flipped) { x, y ->
-                val o = y * rowStride + x * pixStride
-                val r = buf.get(o).toInt() and 0xFF
-                val g = buf.get(o + 1).toInt() and 0xFF
-                val b = buf.get(o + 2).toInt() and 0xFF
-                (r shl 16) or (g shl 8) or b
+
+            // Geometri papan dikalibrasi untuk portrait. Ukuran capture ditetapkan saat
+            // service dibuat, jadi setelah rotasi layar tidak ada papan yang valid:
+            // laporkan "papan tidak terlihat" daripada membaca piksel yang salah.
+            val res = if (w > h) {
+                BoardReader.Result(false, emptyList())
+            } else {
+                BoardReader.analyze(w, h, GameState.flipped) { x, y ->
+                    val o = y * rowStride + x * pixStride
+                    val r = buf.get(o).toInt() and 0xFF
+                    val g = buf.get(o + 1).toInt() and 0xFF
+                    val b = buf.get(o + 2).toInt() and 0xFF
+                    (r shl 16) or (g shl 8) or b
+                }
             }
-            main.post { onObservation(res.present, res.highlights) }
+            if (!stopping) {
+                main.post {
+                    if (!stopping) onObservation(res.present, res.highlights)
+                }
+            }
         } finally {
             img.close()
         }
@@ -219,8 +258,12 @@ class OverlayService : Service() {
 
         if (hl.isEmpty()) {
             moveSynchronizer.observe(GameState.fen, hl)
-            if (moveSynchronizer.isBoardResetDetected() && GameState.fen != GameState.START_FEN) {
-                GameState.statusMsg = "Menunggu langkah..."
+            // Setelah 8 sampel kosong kondisi ini terus benar; update UI sekali saja.
+            if (moveSynchronizer.isBoardResetDetected() &&
+                GameState.fen != GameState.START_FEN &&
+                GameState.statusMsg != WAITING_MSG
+            ) {
+                GameState.statusMsg = WAITING_MSG
                 GameController.notifyChange()
             }
             return
@@ -279,25 +322,27 @@ class OverlayService : Service() {
 
     override fun onDestroy() {
         super.onDestroy()
+        stopping = true
+        bg?.removeCallbacksAndMessages(null)
+        main.removeCallbacksAndMessages(null)
         instance = null
         GameState.capturing = false
         GameState.boardVisible = false
         moveSynchronizer.reset()
-        bg?.removeCallbacksAndMessages(null)
         try {
             display?.release()
         } catch (e: Exception) {
-            e.printStackTrace()
+            Log.w(TAG, "release VirtualDisplay", e)
         }
         try {
             reader?.close()
         } catch (e: Exception) {
-            e.printStackTrace()
+            Log.w(TAG, "close ImageReader", e)
         }
         try {
             projection?.stop()
         } catch (e: Exception) {
-            e.printStackTrace()
+            Log.w(TAG, "stop MediaProjection", e)
         }
         thread?.quitSafely()
         val v = arrow
@@ -305,7 +350,7 @@ class OverlayService : Service() {
             try {
                 windowManager.removeView(v)
             } catch (e: Exception) {
-                e.printStackTrace()
+                Log.w(TAG, "remove overlay view", e)
             }
         }
         arrow = null

@@ -6,6 +6,8 @@ object GameState {
     var fen: String = START_FEN
     var suggestion: String = ""
     var myIsWhite: Boolean = true
+    // Ditulis dari thread utama (MainActivity), dibaca dari thread capture.
+    @Volatile
     var flipped: Boolean = false
     val history = ArrayList<String>()
 

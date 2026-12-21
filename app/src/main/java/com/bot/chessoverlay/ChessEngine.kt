@@ -101,10 +101,17 @@ object ChessEngine {
     }
 
     // Hanya langkahnya saja, contoh "e7e5". Kosong kalau tidak ada langkah.
-    fun bestMoveRaw(fen: String, depth: Int = 3): String {
+    // `cancelled` diperiksa berkala selama pencarian; kalau true, pencarian berhenti
+    // dan hasilnya kosong (supaya CPU tidak terbuang untuk posisi yang sudah usang).
+    fun bestMoveRaw(fen: String, depth: Int = 3, cancelled: (() -> Boolean)? = null): String {
         val pos = parse(fen)
         checkKings(pos)
-        val r = searchRoot(pos, depth) ?: return ""
+        val r: IntArray? = try {
+            searchRoot(pos, depth, cancelled)
+        } catch (e: SearchCancelled) {
+            null
+        }
+        if (r == null) return ""
         return moveToString(r[0])
     }
 
@@ -143,14 +150,19 @@ object ChessEngine {
         }
     }
 
-    private fun searchRoot(pos: Pos, depth: Int): IntArray? {
+    private class SearchCancelled : RuntimeException() {
+        override fun fillInStackTrace(): Throwable = this
+    }
+
+    private fun searchRoot(pos: Pos, depth: Int, cancelled: (() -> Boolean)? = null): IntArray? {
         val moves = legal(pos)
         if (moves.isEmpty()) return null
         val sorted = moves.sortedByDescending { orderKey(pos, it) }
         var alpha = -MATE * 2
         var best = sorted[0]
         for (m in sorted) {
-            val score = -negamax(apply(pos, m), depth - 1, -MATE * 2, -alpha, 1)
+            if (cancelled != null && cancelled()) throw SearchCancelled()
+            val score = -negamax(apply(pos, m), depth - 1, -MATE * 2, -alpha, 1, cancelled)
             if (score > alpha) {
                 alpha = score
                 best = m
@@ -224,7 +236,12 @@ object ChessEngine {
         return "${'a' + (s % 8)}${(s / 8) + 1}"
     }
 
-    private fun negamax(pos: Pos, depth: Int, alphaIn: Int, beta: Int, ply: Int): Int {
+    private fun negamax(
+        pos: Pos, depth: Int, alphaIn: Int, beta: Int, ply: Int,
+        cancelled: (() -> Boolean)? = null
+    ): Int {
+        // Hanya di node interior (bukan daun) supaya overhead pemeriksaan hampir nol.
+        if (depth >= 1 && cancelled != null && cancelled()) throw SearchCancelled()
         val moves = legal(pos)
         if (moves.isEmpty()) {
             return if (inCheck(pos)) -MATE + ply else 0
@@ -233,7 +250,7 @@ object ChessEngine {
         var alpha = alphaIn
         val sorted = moves.sortedByDescending { orderKey(pos, it) }
         for (m in sorted) {
-            val score = -negamax(apply(pos, m), depth - 1, -beta, -alpha, ply + 1)
+            val score = -negamax(apply(pos, m), depth - 1, -beta, -alpha, ply + 1, cancelled)
             if (score >= beta) return beta
             if (score > alpha) alpha = score
         }
