@@ -9,6 +9,18 @@ Konfigurasi target utama:
 - Pelacakan: validasi langkah legal sesuai giliran aktif tanpa tebakan langkah
 - Hanya portrait yang didukung. Kalau layar dirotasi, papan dianggap "tidak terlihat".
 
+## Cara pakai yang benar
+
+1. Di game Chess Club, tekan **Restart** supaya papan di posisi awal.
+2. Di app: **Aktifkan Overlay & Rekam Layar**, lalu **Mulai Pelacakan** (harus dari posisi awal).
+3. Mainkan seperti biasa. Orientasi papan dan warna bidak kamu dideteksi otomatis dari
+   langkah pertama (kalau kamu hitam, game memutar papan 180 derajat; app mengikutinya).
+4. Kalau panah tidak muncul, baca baris **Diagnosis** di layar utama app: di situ tertulis
+   highlight yang terbaca dan alasan panah tidak tampil.
+
+Pelacakan tidak bisa dimulai di tengah permainan karena app hanya mengenal posisi awal
+dan langkah-langkah sesudahnya.
+
 ## Build dan tes
 
 ```bash
