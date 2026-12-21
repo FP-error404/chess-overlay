@@ -246,8 +246,10 @@ class OverlayService : Service() {
 
     // Berjalan di thread utama.
     private fun onObservation(present: Boolean, hl: List<String>) {
-        if (present != GameState.boardVisible) {
+        val sortedHl = hl.sorted()
+        if (present != GameState.boardVisible || sortedHl != GameState.lastHighlights) {
             GameState.boardVisible = present
+            GameState.lastHighlights = sortedHl
             GameController.notifyChange()
         }
 
@@ -275,10 +277,18 @@ class OverlayService : Service() {
 
         val syncResult = moveSynchronizer.observe(
             fen = GameState.fen,
-            highlights = hl
+            highlights = hl,
+            allowMirror = GameState.history.isEmpty() && GameState.fen == GameState.START_FEN
         )
 
         if (syncResult != null) {
+            if (syncResult.mirrored) {
+                // Papan game diputar (pemain di bawah = hitam): ikuti orientasinya dan
+                // anggap bidak "saya" adalah sisi yang ada di bawah layar.
+                GameState.flipped = !GameState.flipped
+                GameState.myIsWhite = !GameState.flipped
+                sync()
+            }
             GameState.lastDetectedMove = syncResult.detectedMove
             if (syncResult.outOfSync) {
                 GameController.markOutOfSync(syncResult.detectedMove)

@@ -19,6 +19,9 @@ object GameState {
     var lastDetectedMove: String = ""
     var syncError: Boolean = false
 
+    // Hanya untuk panel diagnosis: highlight yang terbaca pada pengamatan terakhir.
+    var lastHighlights: List<String> = emptyList()
+
     // Dipanggil di thread utama setiap kali ada perubahan.
     var onChange: (() -> Unit)? = null
 }

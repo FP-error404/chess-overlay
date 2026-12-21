@@ -23,6 +23,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var status: TextView
     private lateinit var info: TextView
     private lateinit var trackingInfo: TextView
+    private lateinit var diagInfo: TextView
     private lateinit var moveInput: EditText
     private lateinit var sideBtn: Button
     private lateinit var flipBtn: Button
@@ -90,6 +91,11 @@ class MainActivity : AppCompatActivity() {
             setPadding(0, 0, 0, pad)
         }
 
+        diagInfo = TextView(this).apply {
+            textSize = 13f
+            setPadding(0, 0, 0, pad)
+        }
+
         captureBtn = makeButton("") { toggleCapture() }
         sideBtn = makeButton("") { toggleSide() }
         flipBtn = makeButton("") { toggleFlip() }
@@ -116,6 +122,7 @@ class MainActivity : AppCompatActivity() {
         root.addView(status)
         root.addView(info)
         root.addView(trackingInfo)
+        root.addView(diagInfo)
         root.addView(captureBtn)
         root.addView(sideBtn)
         root.addView(flipBtn)
@@ -165,6 +172,8 @@ class MainActivity : AppCompatActivity() {
             "Pelacakan: NONAKTIF (pastikan papan di posisi awal lalu tekan Mulai Pelacakan)"
         }
 
+        diagInfo.text = diagnosisText()
+
         captureBtn.text = if (OverlayService.instance != null) "Hentikan Overlay & Rekam Layar"
         else "Aktifkan Overlay & Rekam Layar"
 
@@ -178,6 +187,28 @@ class MainActivity : AppCompatActivity() {
         else "Mulai Pelacakan (Dari Posisi Awal)"
 
         resetSyncBtn.isEnabled = GameState.syncError || GameState.trackingEnabled
+    }
+
+    // Menjelaskan kenapa panah tampil atau tidak, supaya tidak perlu menebak.
+    private fun diagnosisText(): String {
+        val seen = if (GameState.lastHighlights.isEmpty()) "-"
+        else GameState.lastHighlights.joinToString(", ")
+        val turn = if (GameController.isMyTurn()) "giliran KAMU" else "giliran lawan"
+        val mine = if (GameState.myIsWhite) "putih" else "hitam"
+        val orient = if (GameState.flipped) "terbalik (putih di atas)" else "normal (putih di bawah)"
+
+        val s = GameState.suggestion
+        val reason = when {
+            !GameState.capturing -> "overlay belum diaktifkan"
+            !GameState.boardVisible -> "papan game tidak terbaca di layar"
+            !GameState.trackingEnabled -> "pelacakan belum dimulai (tekan Mulai Pelacakan di posisi awal)"
+            GameState.syncError -> "posisi tidak sinkron, tekan Reset Sinkronisasi"
+            !GameController.isMyTurn() -> "sekarang giliran lawan, panah muncul saat giliranmu"
+            s.length < 4 -> "langkah masih dihitung / belum ada saran"
+            else -> "panah tampil: ${s.substring(0, 2)} -> ${s.substring(2, 4)}"
+        }
+        return "Diagnosis: highlight terbaca [$seen] | $turn | kamu $mine | orientasi $orient\n" +
+            "Status panah: $reason"
     }
 
     private fun toggleCapture() {

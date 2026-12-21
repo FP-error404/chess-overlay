@@ -6,7 +6,10 @@ class MoveSynchronizer {
         val fen: String,
         val detectedMove: String,
         val outOfSync: Boolean = false,
-        val assumedQueenPromotion: Boolean = false
+        val assumedQueenPromotion: Boolean = false,
+        // true: langkah baru cocok kalau nama petak dicerminkan, artinya orientasi papan
+        // di app terbalik dari papan game. Pemanggil harus membalik `flipped`.
+        val mirrored: Boolean = false
     )
 
     private var pendingKey = ""
@@ -17,9 +20,28 @@ class MoveSynchronizer {
     private var lastTimestamp = 0L
     private var sequenceId = 0L
 
+    private fun mirror(sq: String): String {
+        if (sq.length != 2) return sq
+        return "${'a' + (7 - (sq[0] - 'a'))}${9 - (sq[1] - '0')}"
+    }
+
+    // Cocokkan pasangan petak ke langkah legal (promosi ratu, langkah biasa, rokade).
+    private fun matchPair(fen: String, a: String, b: String): Triple<String, String, Boolean>? {
+        tryPromotionAsQueen(fen, a, b)?.let { return Triple(it.first, it.second, true) }
+        tryPair(fen, a, b)?.let { return Triple(it.first, it.second, false) }
+        tryCastlingPair(fen, a, b)?.let { return Triple(it.first, it.second, false) }
+        return null
+    }
+
+    /**
+     * @param allowMirror true hanya untuk langkah pertama setelah pelacakan dimulai dari
+     * posisi awal. Di situ langkah pasti dari bidak sisi sendiri, jadi kalau pasangan petak
+     * tidak legal tapi versi cerminnya legal, orientasi papan pasti terbalik.
+     */
     fun observe(
         fen: String,
-        highlights: List<String>
+        highlights: List<String>,
+        allowMirror: Boolean = false
     ): SyncResult? {
         sequenceId++
         val now = System.currentTimeMillis()
@@ -95,6 +117,27 @@ class MoveSynchronizer {
                 detectedMove = castlingMove.second,
                 outOfSync = false
             )
+        }
+
+        // 3b. Langkah pertama yang ilegal dibaca apa adanya: coba pembacaan dicerminkan
+        // (papan game diputar 180 derajat, misalnya saat pemain memilih hitam).
+        if (allowMirror) {
+            val ma = mirror(squares[0])
+            val mb = mirror(squares[1])
+            val m = matchPair(fen, ma, mb)
+            if (m != null) {
+                // Simpan kunci versi benar supaya pengamatan berikutnya (setelah flipped
+                // dibalik) tidak dianggap langkah baru.
+                lastAcceptedKey = listOf(ma, mb).sorted().joinToString("")
+                lastTimestamp = now
+                return SyncResult(
+                    fen = m.first,
+                    detectedMove = m.second,
+                    outOfSync = false,
+                    assumedQueenPromotion = m.third,
+                    mirrored = true
+                )
+            }
         }
 
         // 4. Tidak cocok / ilegal / bukan giliran: jangan nebak, tahan FEN terakhir, tandai outOfSync
